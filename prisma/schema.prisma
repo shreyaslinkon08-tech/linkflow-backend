@@ -1,0 +1,603 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MANAGER
+  AGENT
+  VIEWER
+}
+
+enum TeamMemberStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum Channel {
+  WHATSAPP
+  WEB
+  MANUAL
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  ARCHIVED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  VOICE
+  DOCUMENT
+  TEMPLATE
+  SYSTEM
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  RECEIVED
+  FAILED
+}
+
+enum LeadScore {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum WorkflowStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum WorkflowRunStatus {
+  QUEUED
+  RUNNING
+  WAITING
+  SUCCEEDED
+  FAILED
+  RETRYING
+}
+
+enum WorkflowLogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+  PAUSED
+}
+
+enum TemplateStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  ACTIVE
+  ARCHIVED
+}
+
+enum SubscriptionPlan {
+  STARTER
+  PRO
+  GROWTH
+  PREMIUM
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  FAILED
+}
+
+enum WhatsAppConnectionStatus {
+  DISCONNECTED
+  PENDING
+  CONNECTED
+  FAILED
+}
+
+model User {
+  id                  String       @id @default(cuid())
+  email               String       @unique
+  passwordHash        String?
+  name                String?
+  phone               String?
+  avatarUrl           String?
+  status              UserStatus   @default(ACTIVE)
+  onboardingCompleted Boolean      @default(false)
+  lastLoginAt         DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  memberships TeamMember[]
+  auditLogs   AuditLog[]   @relation("ActorAuditLogs")
+  aiLogs      AiLog[]
+}
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  businessType String?
+  phone        String?
+  email        String?
+  locale       String   @default("en-IN")
+  timezone     String   @default("Asia/Kolkata")
+  settings     Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspaces    Workspace[]
+  members       TeamMember[]
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+}
+
+model Workspace {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  slug           String
+  whatsappNumber String?
+  aiSettings     Json     @default("{}")
+  businessSettings Json   @default("{}")
+  crmStages      Json     @default("[]")
+  languages      String[] @default([])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization       Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  whatsappConnection WhatsAppConnection?
+  conversations      Conversation[]
+  messages           Message[]
+  leads              Lead[]
+  leadTags           LeadTag[]
+  workflows          Workflow[]
+  workflowRuns       WorkflowRun[]
+  campaigns          Campaign[]
+  templates          Template[]
+  analyticsEvents    AnalyticsEvent[]
+  notifications      Notification[]
+  aiLogs             AiLog[]
+  packActivations    BusinessPackActivation[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  role           TeamRole         @default(AGENT)
+  status         TeamMemberStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model WhatsAppConnection {
+  id                String                   @id @default(cuid())
+  workspaceId       String                   @unique
+  phoneNumber       String?
+  phoneNumberId     String?
+  businessAccountId String?
+  status            WhatsAppConnectionStatus @default(DISCONNECTED)
+  metadata          Json                     @default("{}")
+  connectedAt       DateTime?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Lead {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  name              String
+  phone             String
+  email             String?
+  stage             String    @default("New")
+  score             LeadScore @default(LOW)
+  source            String?
+  notes             String?
+  lastInteractionAt DateTime?
+  assignedToId      String?
+  metadata          Json      @default("{}")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tags          LeadTagOnLead[]
+  conversations Conversation[]
+
+  @@unique([workspaceId, phone])
+  @@index([workspaceId, stage])
+  @@index([workspaceId, score])
+}
+
+model LeadTag {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  color       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  leads     LeadTagOnLead[]
+
+  @@unique([workspaceId, name])
+}
+
+model LeadTagOnLead {
+  leadId    String
+  tagId     String
+  createdAt DateTime @default(now())
+
+  lead Lead    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  tag  LeadTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([leadId, tagId])
+}
+
+model Conversation {
+  id                     String             @id @default(cuid())
+  workspaceId            String
+  leadId                 String?
+  whatsappConversationId String?
+  customerName           String
+  phone                  String
+  status                 ConversationStatus @default(OPEN)
+  channel                Channel            @default(WHATSAPP)
+  assignedToId           String?
+  unreadCount            Int                @default(0)
+  aiEnabled              Boolean            @default(true)
+  lastMessageAt          DateTime?
+  metadata               Json               @default("{}")
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  messages  Message[]
+
+  @@unique([workspaceId, phone])
+  @@index([workspaceId, status])
+}
+
+model Message {
+  id                String           @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  direction         MessageDirection
+  type              MessageType      @default(TEXT)
+  body              String?
+  mediaUrl          String?
+  mediaMimeType     String?
+  whatsappMessageId String?          @unique
+  status            MessageStatus    @default(QUEUED)
+  language          String?
+  sentiment         String?
+  aiGenerated       Boolean          @default(false)
+  metadata          Json             @default("{}")
+  createdAt         DateTime         @default(now())
+  deliveredAt       DateTime?
+  readAt            DateTime?
+
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([conversationId, createdAt])
+}
+
+model Workflow {
+  id          String         @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  status      WorkflowStatus @default(DRAFT)
+  trigger     Json
+  conditions  Json           @default("[]")
+  actions     Json           @default("[]")
+  graph       Json           @default("{}")
+  version     Int            @default(1)
+  stats       Json           @default("{}")
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  nodes     WorkflowNode[]
+  runs      WorkflowRun[]
+
+  @@index([workspaceId, status])
+}
+
+model WorkflowNode {
+  id         String   @id @default(cuid())
+  workflowId String
+  type       String
+  key        String
+  label      String
+  config     Json     @default("{}")
+  position   Json     @default("{}")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+}
+
+model WorkflowRun {
+  id          String            @id @default(cuid())
+  workflowId  String
+  workspaceId String
+  triggerType String
+  status      WorkflowRunStatus @default(QUEUED)
+  input       Json
+  output      Json?
+  error       String?
+  attempts    Int               @default(0)
+  startedAt   DateTime?
+  completedAt DateTime?
+  durationMs  Int?
+  createdAt   DateTime          @default(now())
+
+  workflow  Workflow         @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  logs      WorkflowRunLog[]
+
+  @@index([workspaceId, status])
+  @@index([workflowId, createdAt])
+}
+
+model WorkflowRunLog {
+  id        String           @id @default(cuid())
+  runId     String
+  level     WorkflowLogLevel @default(INFO)
+  step      String
+  message   String
+  metadata  Json             @default("{}")
+  createdAt DateTime         @default(now())
+
+  run WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, createdAt])
+}
+
+model Campaign {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  name             String
+  prompt           String?
+  copy             String?
+  cta              String?
+  audience         Json           @default("{}")
+  followUpSequence Json           @default("[]")
+  scheduledAt      DateTime?
+  sentAt           DateTime?
+  status           CampaignStatus @default(DRAFT)
+  metrics          Json           @default("{}")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+}
+
+model Template {
+  id                   String         @id @default(cuid())
+  workspaceId          String?
+  businessPackId       String?
+  name                 String
+  category             String
+  language             String         @default("en")
+  body                 String
+  variables            Json           @default("[]")
+  status               TemplateStatus @default(DRAFT)
+  whatsappTemplateName String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  workspace    Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessPack BusinessPack? @relation(fields: [businessPackId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+}
+
+model BusinessPack {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  name          String
+  industry      String
+  description   String
+  workflows     Json     @default("[]")
+  templates     Json     @default("[]")
+  crmStages     Json     @default("[]")
+  aiPrompts     Json     @default("{}")
+  followUpLogic Json     @default("{}")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  activations BusinessPackActivation[]
+  templateRows Template[]
+}
+
+model BusinessPackActivation {
+  id          String   @id @default(cuid())
+  workspaceId String
+  packId      String
+  status      String   @default("active")
+  settings    Json     @default("{}")
+  activatedAt DateTime @default(now())
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pack      BusinessPack @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, packId])
+}
+
+model AnalyticsEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  type        String
+  entityType  String?
+  entityId    String?
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, type, createdAt])
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  plan               SubscriptionPlan   @default(PRO)
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  usage              Json               @default("{}")
+  externalId         String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  organizationId String
+  amountPaise    Int
+  currency       String        @default("INR")
+  status         InvoiceStatus @default(DRAFT)
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  issuedAt       DateTime      @default(now())
+  paidAt         DateTime?
+  pdfUrl         String?
+  externalId     String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, issuedAt])
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String
+  workspaceId    String?
+  userId         String?
+  type           String
+  title          String
+  body           String
+  readAt         DateTime?
+  metadata       Json      @default("{}")
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, readAt])
+}
+
+model AiLog {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  userId       String?
+  provider     String
+  model        String?
+  prompt       String?
+  response     String?
+  inputTokens  Int?
+  outputTokens Int?
+  costPaise    Int?
+  latencyMs    Int?
+  status       String   @default("success")
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, provider, createdAt])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorUserId    String?
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       Json     @default("{}")
+  ip             String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("ActorAuditLogs", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, action, createdAt])
+}
